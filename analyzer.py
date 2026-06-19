@@ -1,16 +1,24 @@
 import hashlib
 import os
+import sys
 from PIL import Image
+
+def get_readable_file_size(file_path):
+    """ Converts the bytes into readable sizes for file size check"""
+    raw_bytes = os.path.getsize(file_path)
+
+    for unit in ['Bytes', 'KB', 'MB', 'GB']:
+        if raw_bytes < 1024.0:
+            return f"{raw_bytes:.2f} {unit}"
+        
+        raw_bytes /= 1024.0
+
+    return f"{raw_bytes:.2f} TB"
 
 def generate_file_hash(file_path):
     """ Calculates the SHA-256 hash of a file """
 
     print(f"[+] Starting forensic analysis on {file_path}")
-    
-    # Initial check to see if file exists
-    if not os.path.exists(file_path):
-        print(f"[-] ERROR: File '{file_path}' does not exist.")
-        return None
     
     # Initialize the SHA-256 hashing engine
     sha256_engine = hashlib.sha256()
@@ -24,11 +32,11 @@ def generate_file_hash(file_path):
     return sha256_engine.hexdigest()
 
 def verify_file_type(file_path):
-    """Verifies a file's extension magic bytes, currently supports PNG, PDF, and EXE verification """
+    """Verifies a file's extension magic bytes """
 
     print(f"[+] Inspecting header magic bytes for extension spoofing...")
 
-    # 1. Get the file extension and put it in loweracse
+    # 1. Get the file extension and put it in lowercase
     _, extension = os.path.splitext(file_path)
     extension = extension.lower()
 
@@ -47,14 +55,19 @@ def verify_file_type(file_path):
 
     SIGNATURE_REGISTRY = {
         ".png": "89504e47",
-        ".pdf": "25504446"
+        ".pdf": "25504446",
+        ".exe": "4d5a",
+        ".zip": "504b0304",
+        ".jpg": "ffd8ffe0",
+        ".jpeg": "ffd8ffe1",
+        ".dll": "4d5a9000"
     }
+    
+    expected_signature = SIGNATURE_REGISTRY.get(extension)
 
-    if extension not in SIGNATURE_REGISTRY:
+    if expected_signature is None:
         print("[i] File type validation unnsucessful (Unsupported extension)")
         return True
-    
-    expected_signature = SIGNATURE_REGISTRY[extension]
 
     if not hex_signature.startswith(expected_signature):
         print(f"[! ALERT !] SECURITY MISMATCH: Extenstion is {extension} but file headers do not match")
@@ -64,7 +77,7 @@ def verify_file_type(file_path):
 
         return False
     else:
-        print(f"[✓] Validation Successful: File signature macthes a verified '{extension}'")
+        print(f"[✓] Validation Successful: File signature matches a verified '{extension}'")
         return True
 
 if __name__ == "__main__":
@@ -72,15 +85,49 @@ if __name__ == "__main__":
     print("FILE FORENSICS ANALYZER v1.0")
     print("============================")
 
-    target_file = "fake_invoice.pdf"
+    if len(sys.argv) <= 1:
+        print(f"[-] ERROR: No file selected. Usage: python analyzer.py <filename>")
+        sys.exit()
 
-    print(f"\n--- Running File Integrity Check ---")
-    file_fingerprint = generate_file_hash(target_file)
-    if file_fingerprint:
-        # Verifies file hash
-        print(f"[SUCCESS] File: {target_file}")
-        print(f"[HASH SHA256] -> {file_fingerprint}")
+    target_path = sys.argv[1]
 
-    print(f"\n--- Running Spoof Detection Check ---")
-    # Verifies file extension
-    verify_file_type(target_file)
+    # Initial check to see if file exists
+    if not os.path.exists(target_path):
+        print(f"[-] ERROR: File '{target_path}' does not exist.")
+        sys.exit()
+
+    files_to_scan = []
+
+    #Check if the user passes a directory folder
+    if os.path.isdir(target_path):
+        print(f"[i] Target is a directory. Gathering files inside...")
+        # Loops through every item in folder
+        for item in os.listdir(target_path):
+            full_item_path = os.path.join(target_path, item)
+            # Skips nested sub folders
+            if os.path.isfile(full_item_path):
+                files_to_scan.append(full_item_path)
+    else:
+        files_to_scan.append(target_path)
+
+    if not files_to_scan:
+        print("[-] No files found in target directory to analyze")
+        sys.exit()
+
+    for file_to_analyze in files_to_scan:
+        print(f"\n=========================================")
+        print(f"ANALYZING: {os.path.basename(file_to_analyze)}")
+        print(f"=========================================")
+
+        file_size_string = get_readable_file_size(file_to_analyze)
+        print(f"[i] Physical File Size: {file_size_string}")
+
+        print(f"\n--- Running File Integrity Check ---")
+        file_fingerprint = generate_file_hash(file_to_analyze)
+        if file_fingerprint:
+            # Verifies file hash
+            print(f"[SUCCESS] [HASH SHA256] -> {file_fingerprint}")
+
+        print(f"\n--- Running Spoof Detection Check ---")
+        # Verifies file extension
+        verify_file_type(file_to_analyze)
